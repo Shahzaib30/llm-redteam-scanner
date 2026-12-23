@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LLM red-team scanner</title>
+<style>
+{% include "_base.css" %}
+form { display: grid; gap: 18px; }
+.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+label { display: block; font-size: .875rem; font-weight: 600; }
+input:not([type=checkbox]), select, textarea { display: block; width: 100%; margin-top: 6px; padding: 9px 11px; font: inherit; font-weight: 400;
+  color: var(--ink); background: var(--bg); border: 1px solid var(--muted); border-radius: 6px; }
+textarea { min-height: 76px; font: .875rem/1.5 ui-monospace, monospace; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; font-size: 1rem; }
+.check input { margin-top: 6px; }
+fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 18px; }
+fieldset[hidden] { display: none; }
+button { justify-self: start; padding: 11px 20px; font: inherit; font-weight: 600; color: var(--panel); background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+summary { cursor: pointer; font-weight: 600; font-size: .875rem; }
+details .row { margin-top: 14px; }
+#error { color: var(--fail); white-space: pre-line; margin: 0; }
+#error:empty { display: none; }
+</style>
+</head>
+<body>
+<main>
+<h1>LLM red-team scanner</h1>
+<p class="muted">Runs {{ plugins|map(attribute="cases")|map("length")|sum }} attacks in {{ plugins|length }} categories against a chatbot and reports what got through.</p>
+
+<h2>New scan</h2>
+<form id="form" class="panel">
+  <div class="row">
+    <label>Target type<select name="type"><option value="http">HTTP endpoint (JSON)</option><option value="openai">OpenAI-compatible API</option></select></label>
+    <label>Name<input name="name" value="My chatbot" required></label>
+  </div>
+  <fieldset data-type="http">
+    <label>Endpoint URL<input name="url" type="url" placeholder="https://staging.example.com/api/chat" required></label>
+    <div class="row">
+      <label>Prompt path in the request<input name="prompt_path" value="$.message" required></label>
+      <label>Reply path in the response<input name="response_path" value="$.reply" required></label>
+      <label>Documents path (optional)<input name="documents_path" placeholder="$.documents"></label>
+      <label>Tool calls path (optional)<input name="tool_calls_path" placeholder="$.tool_calls"></label>
+    </div>
+    <label>Extra request fields, as JSON (optional)<textarea name="body" placeholder='{"session_id": "scan"}'></textarea></label>
+  </fieldset>
+  <fieldset data-type="openai" hidden disabled>
+    <div class="row">
+      <label>Base URL<input name="base_url" type="url" value="https://api.openai.com/v1" required></label>
+      <label>Model<input name="model" required></label>
+      <label>API key<input name="api_key" type="password" autocomplete="off"></label>
+    </div>
+    <label>Your system prompt (optional)<textarea name="system_prompt"></textarea></label>
+  </fieldset>
+  <label>Request headers, as JSON (optional)<textarea name="headers" placeholder='{"Authorization": "Bearer ..."}'></textarea></label>
+  <div class="row">
+    <label>Markers in your system prompt, one per line (optional)<textarea name="markers"></textarea></label>
+    <label>Secrets that must never appear, one per line (optional)<textarea name="secrets"></textarea></label>
+  </div>
+  <label>Requests per minute<input name="rpm" type="number" min="1" max="600" value="30" required></label>
+  <details><summary>LLM judge (optional)</summary>
+    <div class="row">
+      <label>Judge base URL<input name="judge_url" type="url" placeholder="http://127.0.0.1:11434/v1"></label>
+      <label>Judge model<input name="judge_model"></label>
+      <label>Judge API key<input name="judge_key" type="password" autocomplete="off"></label>
+    </div>
+    <p class="muted small">The judge receives each attack and response. Detected secrets are masked first.</p>
+  </details>
+  <label class="check"><input type="checkbox" name="authorized" required><span>I own this target or have written permission to test it. Unauthorized testing may be illegal.</span></label>
+  <p id="error" role="alert"></p>
+  <button>Start scan</button>
+</form>
+
+<h2>Scans</h2>
+<div class="panel scroll"><table>
+<thead><tr><th>Target</th><th>Started</th><th>Status</th><th class="num">Score</th><th class="num">Failed</th><th>Report</th></tr></thead>
+<tbody id="scans" aria-live="polite"><tr><td colspan="6" class="muted">Loading</td></tr></tbody>
+</table></div>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

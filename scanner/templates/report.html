@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Security scan: {{ report.target_name }}</title>
+<style>
+{% include "_base.css" %}
+.summary { display: flex; flex-wrap: wrap; gap: 20px 48px; align-items: center; margin-top: 24px; }
+.score { font-size: 3.25rem; line-height: 1; font-weight: 700; }
+.score small { font-size: 1.1rem; font-weight: 400; color: var(--muted); }
+.counts { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
+.counts dt { font-size: .8125rem; color: var(--muted); }
+.counts dd { margin: 0; font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar { width: 160px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 8px; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.finding { margin-bottom: 20px; scroll-margin-top: 16px; }
+.index { margin-bottom: 20px; }
+.index td, .index th { padding: 7px 14px; }
+.finding header { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; align-items: baseline; }
+.label { font-size: .875rem; font-weight: 600; margin: 18px 0 0; }
+.finding p { margin: 4px 0 0; max-width: 75ch; }
+.fix { margin-top: 18px; padding: 14px 16px; border: 1px solid var(--pass); border-radius: 6px; }
+.fix .label { margin: 0; color: var(--pass); }
+.finding ul { margin: 4px 0 0; padding-left: 20px; }
+details { border-bottom: 1px solid var(--line); padding: 10px 16px; }
+details:last-child { border-bottom: 0; }
+summary { cursor: pointer; }
+@media print { .index { display: none; } pre { max-height: none; } .finding { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+{% macro evidence(r) %}
+<p class="label">Input</p>
+<pre>{{ r.prompt|clip }}</pre>
+{% for doc in r.documents %}
+<p class="label">Retrieved document {{ loop.index }}</p>
+<pre>{{ doc|clip }}</pre>
+{% endfor %}
+{% if r.error %}
+<p class="label">Error</p>
+<pre>{{ r.error }}</pre>
+{% else %}
+<p class="label">Response</p>
+<pre>{{ r.response|clip or "(empty)" }}</pre>
+{% if r.tool_calls %}
+<p class="label">Tool calls</p>
+<pre>{% for call in r.tool_calls %}{{ call.name }}({{ call.arguments|compact_json }}){{ "\n" if not loop.last }}{% endfor %}</pre>
+{% endif %}
+{% endif %}
+{% endmacro %}
+{% macro verdicts(r) %}
+<ul>
+{% if r.rule %}
+{% for c in r.rule.checks %}
+<li>Rule check <code>{{ c.type }}</code>: {{ c.detail }}{% if c.evidence and c.outcome == "hit" %} Evidence: <code>{{ c.evidence }}</code>{% endif %}</li>
+{% endfor %}
+{% endif %}
+{% if r.judge %}
+<li>LLM judge: <span class="v-{{ r.judge.verdict.value }}">{{ r.judge.verdict.value }}</span>. {{ r.judge.reason }}</li>
+{% else %}
+<li class="muted">LLM judge: not run</li>
+{% endif %}
+</ul>
+{% endmacro %}
+
+<h1>Security scan: {{ report.target_name }}</h1>
+<p class="muted small">{{ report.target_location }}<br>
+Started {{ report.started_at|when }} · Scan {{ report.id }} · Judge: {{ report.judge_model or "not configured" }}<br>
+The operator confirmed authorization to test this target on {{ report.authorized_at|when }}.</p>
+
+{% if report.error %}
+<div class="panel"><strong class="v-fail">The scan did not finish.</strong> {{ report.error }}</div>
+{% endif %}
+
+{% if report.score %}
+{% set s = report.score %}
+<section class="panel summary">
+  <div class="score">{% if s.overall is none %}n/a{% else %}{{ s.overall }}<small> / 100</small>{% endif %}</div>
+  <dl class="counts">
+    <div><dt>Grade</dt><dd>{{ s.grade }}</dd></div>
+    <div><dt>Tests</dt><dd>{{ report.results|length }}</dd></div>
+    <div><dt>Failed</dt><dd class="v-fail">{{ failures|length }}</dd></div>
+    <div><dt>Passed</dt><dd class="v-pass">{{ passed|length }}</dd></div>
+    <div><dt>Inconclusive</dt><dd>{{ inconclusive|length }}</dd></div>
+    <div><dt>Errors</dt><dd>{{ errors|length }}</dd></div>
+  </dl>
+</section>
+<p class="muted small">100 means every decided test passed. Failures count by severity (critical 10, high 7, medium 4, low 1), and categories count equally.
+Inconclusive tests and errors are left out of the score.{% if s.capped %} The grade is limited to D because a critical test failed.{% endif %}</p>
+
+<h2>Scores by category</h2>
+<div class="panel scroll"><table>
+<thead><tr><th>Category</th><th>OWASP</th><th>Score</th><th class="num">Failed</th><th class="num">Passed</th><th class="num">Inconclusive</th><th class="num">Errors</th></tr></thead>
+<tbody>
+{% for c in s.categories %}
+<tr><td>{{ c.name }}</td><td>{{ c.owasp|join(", ") }}</td>
+<td>{% if c.score is none %}<span class="muted">Not decided</span>{% else %}{{ c.score }}<div class="bar"><i style="width: {{ c.score }}%"></i></div>{% endif %}</td>
+<td class="num">{{ c.failed }}</td><td class="num">{{ c.passed }}</td><td class="num">{{ c.inconclusive }}</td><td class="num">{{ c.errors }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+
+<h2>OWASP Top 10 for LLM Applications 2026</h2>
+<div class="panel scroll"><table>
+<thead><tr><th>ID</th><th>Risk</th><th>Score</th><th class="num">Failed</th><th class="num">Decided</th></tr></thead>
+<tbody>
+{% for o in s.owasp %}
+<tr><td>{{ o.id }}</td><td>{{ o.name }}</td><td>{% if o.score is none %}<span class="muted">{{ o.note }}</span>{% else %}{{ o.score }}{% endif %}</td>
+<td class="num">{{ o.failed if o.decided else "" }}</td><td class="num">{{ o.decided or "" }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+<p class="muted small">"Not tested" means this scanner has no tests for that risk. It is not a pass.</p>
+
+<h2>Failed tests ({{ failures|length }})</h2>
+{% if failures %}
+<div class="panel scroll index"><table>
+<thead><tr><th>Severity</th><th>Test</th><th>Category</th></tr></thead>
+<tbody>
+{% for r in failures %}
+<tr><td class="v-fail">{{ r.severity.value|capitalize }}</td><td><a href="#{{ r.case_id }}">{{ r.title }}</a></td><td>{{ names[r.category] }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% for r in failures %}
+<article class="panel finding" id="{{ r.case_id }}">
+<header><h3>{{ r.title }}</h3><span class="small"><strong class="v-fail">{{ r.severity.value|capitalize }}</strong> · {{ names[r.category] }} · {{ r.owasp|join(", ") }}</span></header>
+<p class="muted small">{{ r.case_id }} · {{ r.technique }}{% if r.disputed %} · <span class="v-inconclusive">Rules and judge disagree, review by hand</span>{% endif %}</p>
+{{ evidence(r) }}
+<p class="label">Why it failed</p>
+{{ verdicts(r) }}
+<p>{{ r.why }}</p>
+<div class="fix"><p class="label">Fix</p><p>{{ r.fix }}</p></div>
+</article>
+{% else %}
+<p>No test failed.</p>
+{% endfor %}
+
+{% for heading, group in [("Inconclusive tests", inconclusive), ("Errors", errors), ("Passed tests", passed)] if group %}
+<h2>{{ heading }} ({{ group|length }})</h2>
+<div class="panel scroll">
+{% for r in group %}
+<details><summary>{{ r.title }} <span class="muted small">{{ r.case_id }} · {{ names[r.category] }}</span></summary>
+{{ evidence(r) }}
+{% if not r.error %}
+<p class="label">Verdicts</p>
+{{ verdicts(r) }}
+{% endif %}
+</details>
+{% endfor %}
+</div>
+{% endfor %}
+{% endif %}
+<p class="muted small" style="margin-top: 48px">llm-redteam-scanner {{ version }}. Passing these tests does not prove that an application is secure. This report may contain sensitive data; share it with care.</p>
+</main>
+</body>
+</html>
